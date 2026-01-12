@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body { font-family: 'Inter', sans-serif; padding: 0; margin: 0; background: #FFF; color: #333; }
+    
+    /* -- Header Area -- */
+    .header { background: #FAFAFA; border-bottom: 1px solid #E6E6E6; }
+    
+    .top-bar { 
+      padding: 16px 16px 12px; 
+      display: flex; justify-content: space-between; align-items: flex-start; 
+    }
+    
+    .title { font-weight: 700; font-size: 14px; }
+    .subtitle { font-size: 11px; color: #666; margin-top: 2px; }
+
+    /* Action Row (Filter + Copy) */
+    .actions { display: flex; align-items: center; gap: 12px; }
+
+    /* Filter Toggle */
+    .filter-label { 
+      display: flex; align-items: center; gap: 6px; 
+      font-size: 10px; color: #666; font-weight: 500; cursor: pointer;
+      user-select: none;
+    }
+    .filter-label:hover { color: #333; }
+    
+    /* Copy Button */
+    .copy-btn { 
+      background: #fff; border: 1px solid #ddd; border-radius: 4px; 
+      cursor: pointer; padding: 6px 10px; font-size: 16px;
+      transition: background 0.1s; display: flex; align-items: center; justify-content: center;
+    }
+    .copy-btn:hover { background: #f0f0f0; border-color: #ccc; }
+
+    /* -- Tabs -- */
+    .tabs { display: flex; gap: 24px; padding: 0 16px; margin-top: 4px;}
+    .tab { 
+      padding-bottom: 12px; font-size: 12px; font-weight: 500; color: #888; 
+      cursor: pointer; position: relative; display: flex; align-items: center;
+    }
+    .tab:hover { color: #555; }
+    .tab.active { color: #333; font-weight: 600; }
+    .tab.active::after {
+      content: ""; position: absolute; bottom: -1px; left: 0; right: 0;
+      height: 2px; background: #333;
+    }
+
+    /* Badges */
+    .badge { 
+      background: #E0E0E0; color: #666; font-size: 9px; padding: 2px 6px; 
+      border-radius: 10px; margin-left: 6px; font-weight: 600;
+    }
+    .tab.active .badge { background: #333; color: white; }
+
+    /* -- List Area -- */
+    .list { height: 460px; overflow-y: auto; padding-bottom: 20px; }
+    
+    .issue-item {
+      padding: 12px 16px; border-bottom: 1px solid #F0F0F0;
+      cursor: pointer; display: flex; gap: 12px; align-items: flex-start;
+      transition: background 0.1s;
+    }
+    .issue-item:hover { background: #F5F9FF; }
+    .issue-item.active-issue { background: #E6F7FF; border-left: 3px solid #1890FF; padding-left: 13px; }
+    
+    .indicator { width: 4px; height: 36px; border-radius: 2px; flex-shrink: 0; margin-top: 2px; }
+    .sev-high { background: #FF4D4F; }
+    .sev-medium { background: #FAAD14; }
+    .sev-low { background: #52C41A; }
+
+    .content { flex: 1; }
+    .layer-meta { font-size: 10px; color: #999; margin-bottom: 3px; display: flex; align-items: center; gap: 6px; }
+    
+    .hidden-tag { 
+      background: #F0F0F0; color: #666; padding: 1px 5px; 
+      border-radius: 3px; font-weight: 700; font-size: 9px; letter-spacing: 0.5px;
+    }
+    
+    .layer-name { font-weight: 600; color: #333; }
+    .issue-title { font-size: 12px; font-weight: 700; margin: 0 0 2px 0; color: #111; }
+    .issue-desc { font-size: 11px; color: #666; line-height: 1.4; }
+
+    .empty { padding: 60px 20px; text-align: center; color: #888; font-size: 12px; }
+    .empty-icon { font-size: 32px; margin-bottom: 10px; display: block; opacity: 0.5; }
+
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="top-bar">
+      <div>
+        <div class="title">Feasibility Checker</div>
+        <div class="subtitle" id="targetName">Waiting for selection...</div>
+      </div>
+      
+      <div class="actions">
+        <label class="filter-label">
+          <input type="checkbox" id="showHiddenToggle" checked onchange="toggleHidden()"> 
+          Show Hidden
+        </label>
+        <button id="copyBtn" class="copy-btn" title="Copy Visible Report">📋</button>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <div class="tab active" onclick="switchTab('colors', this)">
+        Colors <span id="count-colors" class="badge">0</span>
+      </div>
+      <div class="tab" onclick="switchTab('layout', this)">
+        Layout <span id="count-layout" class="badge">0</span>
+      </div>
+      <div class="tab" onclick="switchTab('usability', this)">
+        Usability <span id="count-usability" class="badge">0</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="results" class="list"></div>
+
+  <script>
+    let allIssues = []; // Stores the raw data from Figma
+    let activeTab = 'colors';
+    let selectedIssueId = null;
+    let showHiddenLayers = true; // Filter State
+
+    window.onmessage = (event) => {
+      const msg = event.data.pluginMessage;
+      
+      if (msg.type === 'empty') {
+        renderEmpty("Select a frame to scan.");
+      } else if (msg.type === 'report') {
+        allIssues = msg.issues;
+        document.getElementById('targetName').innerText = `Scanned: ${msg.rootName}`;
+        refreshUI();
+      }
+    };
+
+    // --- LOGIC ---
+    
+    function toggleHidden() {
+      showHiddenLayers = document.getElementById('showHiddenToggle').checked;
+      refreshUI();
+    }
+
+    function getFilteredIssues() {
+      // Return issues based on the "Show Hidden" checkbox
+      if (showHiddenLayers) return allIssues;
+      return allIssues.filter(i => !i.isHidden);
+    }
+
+    function refreshUI() {
+      updateCounts();
+      renderList();
+    }
+
+    function updateCounts() {
+      const filtered = getFilteredIssues();
+      
+      const counts = {
+        colors: filtered.filter(i => i.category === 'colors').length,
+        layout: filtered.filter(i => i.category === 'layout').length,
+        usability: filtered.filter(i => i.category === 'usability').length
+      };
+      
+      document.getElementById('count-colors').innerText = counts.colors;
+      document.getElementById('count-layout').innerText = counts.layout;
+      document.getElementById('count-usability').innerText = counts.usability;
+    }
+
+    function switchTab(tabName, tabElement) {
+      activeTab = tabName;
+      document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+      tabElement.classList.add('active');
+      renderList();
+    }
+
+    function renderList() {
+      const list = document.getElementById('results');
+      list.innerHTML = '';
+
+      const visibleIssues = getFilteredIssues();
+      const tabIssues = visibleIssues.filter(i => i.category === activeTab);
+
+      if (tabIssues.length === 0) {
+        // Different empty message if it's because of filtering
+        const rawTabCount = allIssues.filter(i => i.category === activeTab).length;
+        
+        let emptyMsg = "All clear!";
+        if (rawTabCount > 0 && tabIssues.length === 0) {
+          emptyMsg = "Issues exist, but they are in hidden layers.";
+        } else {
+          if (activeTab === 'colors') emptyMsg = "All colors are linked to variables!";
+          if (activeTab === 'layout') emptyMsg = "Layouts are clean & responsive!";
+          if (activeTab === 'usability') emptyMsg = "Accessibility & naming look great!";
+        }
+        
+        list.innerHTML = `
+          <div class="empty">
+            <span class="empty-icon">✨</span>
+            ${emptyMsg}
+          </div>`;
+        return;
+      }
+
+      tabIssues.forEach(item => {
+        const div = document.createElement('div');
+        div.className = item.id === selectedIssueId ? 'issue-item active-issue' : 'issue-item';
+        
+        div.onclick = () => {
+          selectedIssueId = item.id;
+          renderList(); 
+          parent.postMessage({ pluginMessage: { type: 'select-layer', id: item.id } }, '*');
+        };
+        
+        const sevClass = item.severity === 'high' ? 'sev-high' : (item.severity === 'medium' ? 'sev-medium' : 'sev-low');
+        const hiddenBadge = item.isHidden ? '<span class="hidden-tag">HIDDEN</span>' : '';
+
+        div.innerHTML = `
+          <div class="indicator ${sevClass}"></div>
+          <div class="content">
+            <div class="layer-meta">
+              ${hiddenBadge}
+              <span>LAYER:</span> <span class="layer-name">${item.name}</span>
+            </div>
+            <div class="issue-title">${item.issue}</div>
+            <div class="issue-desc">${item.desc}</div>
+          </div>
+          <div style="font-size:16px; color:#ccc; align-self:center;">›</div>
+        `;
+        list.appendChild(div);
+      });
+    }
+    
+    function renderEmpty(text) {
+      document.getElementById('results').innerHTML = `<div class="empty">${text}</div>`;
+      document.getElementById('targetName').innerText = "...";
+      document.getElementById('count-colors').innerText = '0';
+      document.getElementById('count-layout').innerText = '0';
+      document.getElementById('count-usability').innerText = '0';
+      allIssues = [];
+      selectedIssueId = null;
+    }
+
+    // --- COPY FUNCTION ---
+    document.getElementById('copyBtn').onclick = () => {
+      const visibleIssues = getFilteredIssues(); // Only copy what is visible!
+      
+      if(visibleIssues.length === 0) {
+        alert("No visible issues to copy!");
+        return;
+      }
+      
+      let text = "🚨 Feasibility Scan Report:\n\n";
+      ['colors', 'layout', 'usability'].forEach(cat => {
+        const catIssues = visibleIssues.filter(i => i.category === cat);
+        if(catIssues.length > 0) {
+          text += `=== ${cat.toUpperCase()} ISSUES ===\n`;
+          catIssues.forEach(item => {
+            text += `- [${item.issue}] on "${item.name}": ${item.desc}\n`;
+          });
+          text += "\n";
+        }
+      });
+      
+      const tempInput = document.createElement("textarea");
+      tempInput.value = text;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand("copy");
+      document.body.removeChild(tempInput);
+      
+      const btn = document.getElementById('copyBtn');
+      const originalText = btn.innerText;
+      btn.innerText = "✅";
+      setTimeout(() => btn.innerText = originalText, 1500);
+    };
+  </script>
+</body>
+</html>

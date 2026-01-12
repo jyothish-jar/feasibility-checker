@@ -1,0 +1,17 @@
+{
+  "name": "Feasibility Checker",
+  "id": "1584879326440218263",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma", "dev"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": { "allowedDomains": ["none"] },
+  "relaunchButtons": [
+    {
+      "command": "scan",
+      "name": "Check Feasibility",
+      "multipleSelection": true
+    }
+  ]
+}
